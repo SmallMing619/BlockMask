@@ -9,12 +9,14 @@ import com.github.retrooper.packetevents.protocol.world.chunk.Column;
 import com.github.retrooper.packetevents.protocol.world.chunk.TileEntity;
 import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateType;
+import com.github.retrooper.packetevents.protocol.world.states.type.StateValue;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBlockChange;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerChunkData;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerMultiBlockChange;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
+import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,6 +25,9 @@ public class Masker extends PacketListenerAbstract {
   private final String permission;
   private final List<String> keep;
   private final Map<Long, Integer> cache = new ConcurrentHashMap<>();
+
+  private static Field teField;
+  private static boolean teTried;
 
   public Masker(BlockMaskPlugin plugin) {
     this.permission = plugin.getConfig().getString("permission", "blockmask.see");
@@ -44,11 +49,10 @@ public class Masker extends PacketListenerAbstract {
     return false;
   }
 
-  /** 回傳這個方塊該顯示成什麼 (方塊名稱，不含 minecraft:) */
   private String targetOf(String name) {
-    if (name.endsWith("_candle") || name.equals("candle")) return "white_candle";  // 任何蠟燭 -> 白色蠟燭
-    if (name.endsWith("glass_pane")) return "glass_pane";   // 染色玻璃片 -> 一般玻璃片
-    if (name.endsWith("glass")) return "glass";           // 染色玻璃、有色玻璃 -> 玻璃
+    if (name.endsWith("_candle") || name.equals("candle")) return "white_candle";
+    if (name.endsWith("glass_pane")) return "glass_pane";
+    if (name.endsWith("glass")) return "glass";
     if (name.endsWith("_trapdoor")) return "oak_trapdoor";
     if (name.endsWith("_wall")) return "cobblestone_wall";
     if (name.endsWith("_slab")) return "stone_slab";
@@ -69,13 +73,17 @@ public class Masker extends PacketListenerAbstract {
     if (target.equals(name)) return id;
 
     try {
-      String props = "";
+      WrappedBlockState n = WrappedBlockState.getByString(v, "minecraft:" + target, true);
       if (!target.equals("stone")) {
-        String str = s.getAsString();
-        int i = str.indexOf('[');
-        if (i >= 0) props = str.substring(i);   // facing / half / open / waterlogged ... 原樣保留
+        // 朝向、上下半、開關、含水、蠟燭數量/點燃等屬性，目標有就照搬
+        for (Map.Entry<StateValue, Object> en : s.getInternalData().entrySet()) {
+          StateValue k = en.getKey();
+          if (n.hasProperty(k)) {
+            try { n.setData(k, en.getValue()); } catch (Throwable ignore) { }
+          }
+        }
       }
-      return WrappedBlockState.getByString(v, "minecraft:" + target + props).getGlobalId();
+      return n.getGlobalId();
     } catch (Throwable ex) {
       return WrappedBlockState.getByString(v, "minecraft:stone").getGlobalId();
     }
@@ -84,6 +92,19 @@ public class Masker extends PacketListenerAbstract {
   private int map(ClientVersion v, int id) {
     long key = ((long) v.getProtocolVersion() << 32) | (id & 0xFFFFFFFFL);
     return cache.computeIfAbsent(key, k -> compute(v, id));
+  }
+
+  private static void clearTileEntities(Column col) {
+    try {
+      if (!teTried) {
+        teTried = true;
+        teField = Column.class.getDeclaredField("tileEntities");
+        teField.setAccessible(true);
+      }
+      if (teField != null) teField.set(col, new TileEntity[0]);
+    } catch (Throwable t) {
+      teField = null;
+    }
   }
 
   // ---------- 封包 ----------
@@ -118,12 +139,12 @@ public class Masker extends PacketListenerAbstract {
               if (m != id) c.set(v, x, y, z, m);
             }
       }
-      col.setTileEntities(new TileEntity[0]);   // 箱子、告示牌等資料不給
+      clearTileEntities(col);
       e.markForReEncode(true);
 
     } else if (type == PacketType.Play.Server.BLOCK_CHANGE) {
       WrapperPlayServerBlockChange w = new WrapperPlayServerBlockChange(e);
-      w.setBlockId(map(v, w.getBlockId()));
+      w.setBlockID(map(v, w.getBlockId()));
       e.markForReEncode(true);
 
     } else if (type == PacketType.Play.Server.MULTI_BLOCK_CHANGE) {
@@ -132,7 +153,7 @@ public class Masker extends PacketListenerAbstract {
       e.markForReEncode(true);
 
     } else {
-      e.setCancelled(true);   // BLOCK_ENTITY_DATA
+      e.setCancelled(true);
     }
   }
 }
