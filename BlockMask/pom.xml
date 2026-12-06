@@ -9,11 +9,8 @@
   <packaging>jar</packaging>
 
   <properties>
-    <!-- 改成你伺服器用的 Java 版本 -->
     <maven.compiler.release>25</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <!-- 改成你實際使用的版本 -->
-    <mc.version>26.3</mc.version>
     <packetevents.version>2.11.2</packetevents.version>
   </properties>
 
