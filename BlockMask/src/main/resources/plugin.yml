@@ -1,0 +1,9 @@
+name: BlockMask
+version: 1.0.0
+main: com.blockmask.BlockMaskPlugin
+api-version: '26.3'
+depend: [packetevents]
+permissions:
+  blockmask.see:
+    description: 看得到真實方塊
+    default: op
